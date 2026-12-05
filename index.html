@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ticket Booking</title>
+<style>
+:root{--bg:#f4f7fb;--card:#fff;--ink:#14213d;--muted:#5b6b86;--brand:#0b7ea5;--brand2:#ff7a1a;--ok:#1f9d55;--bad:#d64545;--line:#e1e7f0}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:linear-gradient(90deg,#063a52,#0b7ea5);color:#fff;padding:12px 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;position:sticky;top:0;z-index:5}
+header h1{font-size:18px;margin:0;flex:1}nav{display:flex;gap:6px}
+nav button,.btn{border:0;border-radius:8px;padding:9px 14px;font-weight:600;cursor:pointer;background:var(--brand2);color:#fff;font-size:14px}
+nav button{background:rgba(255,255,255,.15)}nav button.on{background:#fff;color:#063a52}
+.btn.sec{background:#e8eef7;color:var(--ink)}.btn.bad{background:var(--bad)}.btn.ok{background:var(--ok)}.btn:disabled{opacity:.5;cursor:not-allowed}
+.hero{position:relative;height:200px;overflow:hidden;background:#063a52}.hero img{width:100%;height:100%;object-fit:cover;opacity:.85}
+.hero div{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:18px;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.6))}
+.hero h2{margin:0;font-size:26px}.hero p{margin:4px 0 0}
+main{max-width:900px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.grow{flex:1;min-width:150px}
+h3{margin:0 0 4px}.muted{color:var(--muted);font-size:14px}
+input,select{padding:10px;border:1px solid var(--line);border-radius:8px;font-size:15px;width:100%}
+label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
+.bar{height:10px;border-radius:6px;background:#e6edf6;overflow:hidden;margin:10px 0 4px;display:flex}
+.bar i{display:block;height:100%}.b1{background:var(--ok)}.b2{background:var(--brand2)}.b3{background:#8aa0bd}
+.pill{display:inline-block;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:700}
+.p-active{background:#fff1e3;color:#b85600}.p-confirmed{background:#e3f6ea;color:#177a43}.p-cancelled,.p-expired{background:#eef1f6;color:#5b6b86}
+.timer{font-variant-numeric:tabular-nums;font-weight:700;color:var(--brand2)}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#14213d;color:#fff;padding:12px 18px;border-radius:10px;display:none;z-index:9;max-width:90%}
+.tabs{display:flex;gap:8px;margin-bottom:12px}.auth{max-width:420px;margin:24px auto}
+.note{font-size:12px;color:var(--muted);text-align:center;padding:20px}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="brand">ParkPass Hyderabad</h1>
+  <nav id="nav" hidden>
+    <button data-v="events">Events</button><button data-v="mine">My bookings</button><button id="out">Log out</button>
+  </nav>
+</header>
+<div class="hero">
+  <img id="himg" src="/hero.svg" alt="Amusement park, Hyderabad" onerror="this.onerror=null;this.src='/hero.svg'">
+  <div><h2 id="htitle">Book your park day</h2><p id="htag">Tickets are held for a short time while you confirm.</p></div>
+</div>
+<main id="app"></main>
+<p class="note">Independent demo project. Not affiliated with or endorsed by any real operator or brand.</p>
+<div id="toast"></div>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let cfg={seat:'ticket',seats:'tickets',event:'event',venue:'Hyderabad',date_label:'Date'};
+const U=n=>n===1?cfg.seat:cfg.seats;
+let token=localStorage.getItem('tok'),me=null,view='events',skew=0,poll=null;
+function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display='none',3500)}
+async function api(path,o={}){
+  const h={'Content-Type':'application/json'};if(token)h.Authorization='Bearer '+token;if(o.key)h['Idempotency-Key']=o.key;
+  const r=await fetch('/api'+path,{method:o.method||(o.body?'POST':'GET'),headers:h,body:o.body?JSON.stringify(o.body):undefined});
+  const d=await r.json().catch(()=>({}));
+  if(d.server_time)skew=d.server_time*1000-Date.now();
+  if(!r.ok){if(r.status===401&&token&&path!=='/login'){clearAuth();render()}throw Object.assign(new Error(d.error||'Request failed'),{status:r.status})}
+  return d}
+function setAuth(d){token=d.token;me=d.user;localStorage.setItem('tok',token)}
+function clearAuth(){token=null;me=null;localStorage.removeItem('tok')}
+function applyCfg(){
+  document.title=cfg.brand+' - Ticket Booking';
+  $('#brand').textContent=cfg.emoji+' '+cfg.brand;$('#htitle').textContent=cfg.title;$('#htag').textContent=cfg.tagline;
+  const r=document.documentElement.style;r.setProperty('--brand',cfg.accent);r.setProperty('--brand2',cfg.accent2);
+  const h=document.querySelector('header');h.style.background='linear-gradient(90deg,'+cfg.accent+'dd,'+cfg.accent+')';
+  const img=$('#himg');img.onerror=function(){this.onerror=null;this.src='/hero.svg'};img.src=cfg.hero}
+async function boot(){try{cfg=await (await fetch('/api/config')).json();applyCfg()}catch(e){}if(token){try{me=(await api('/me')).user}catch(e){clearAuth()}}render()}
+function render(){
+  clearInterval(poll);
+  $('#nav').hidden=!me;
+  document.querySelectorAll('nav [data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===view));
+  if(!me)return authView();
+  if(view==='mine'){mineView();poll=setInterval(mineView,5000)}else{eventsView();poll=setInterval(eventsView,4000)}}
+document.querySelectorAll('nav [data-v]').forEach(b=>b.onclick=()=>{view=b.dataset.v;render()});
+$('#out').onclick=async()=>{try{await api('/logout',{method:'POST'})}catch(e){}clearAuth();render()};
+
+function authView(){
+  $('#app').innerHTML=`<div class="card auth"><div class="tabs"><button class="btn" id="tl">Log in</button><button class="btn sec" id="ts">Sign up</button></div><div id="af"></div></div>`;
+  const show=mode=>{
+    $('#tl').className='btn'+(mode==='login'?'':' sec');$('#ts').className='btn'+(mode==='signup'?'':' sec');
+    $('#af').innerHTML=`<form id="f">${mode==='signup'?'<label>Name</label><input id="n" required>':''}<label>Email</label><input id="e" type="email" required><label>Password (min 6)</label><input id="p" type="password" required minlength="6">${mode==='signup'?'<label><input id="o" type="checkbox" style="width:auto"> I am an organiser (can create events)</label>':''}<p><button class="btn" style="width:100%">${mode==='signup'?'Create account':'Log in'}</button></p>${mode==='login'?'<p class="muted">Demo organiser: organiser@demo.local / organiser123</p>':''}</form>`;
+    $('#f').onsubmit=async ev=>{ev.preventDefault();try{
+      const body={email:$('#e').value,password:$('#p').value};
+      if(mode==='signup'){body.name=$('#n').value;body.role=$('#o').checked?'organiser':'user'}
+      setAuth(await api(mode==='signup'?'/signup':'/login',{body}));view='events';render()}catch(e){toast(e.message)}}};
+  $('#tl').onclick=()=>show('login');$('#ts').onclick=()=>show('signup');show('login')}
+
+async function eventsView(){
+  let d;try{d=await api('/events')}catch(e){return}
+  if(view!=='events')return;
+  const focus=document.activeElement&&document.activeElement.id;
+  const create=me.role==='organiser'?`<div class="card"><h3>Create event</h3><form id="cf" class="row"><div class="grow"><label>Name</label><input id="cn" required></div><div style="width:120px"><label>Capacity</label><input id="cc" type="number" min="1" required></div><div class="grow"><label>Date/time</label><input id="cd" placeholder="2026-12-20 10:00"></div><button class="btn" style="margin-top:22px">Create</button></form></div>`:'';
+  const keep={};document.querySelectorAll('.seatsel').forEach(s=>keep[s.dataset.id]=s.value);
+  $('#app').innerHTML=create+`<p class="muted">Holds last ${d.hold_ttl}s. Availability is live.</p>`+d.events.map(e=>{
+    const pc=x=>(100*x/e.capacity).toFixed(1);
+    const max=Math.min(10,e.available);
+    return `<div class="card"><div class="row"><div class="grow"><h3>${esc(e.name)}</h3><div class="muted">${esc(e.venue||'')} ${esc(e.starts_at||'')}</div></div>
+    <div style="text-align:right"><b style="font-size:24px">${e.available}</b><div class="muted">of ${e.capacity} available</div></div></div>
+    <div class="bar"><i class="b3" style="width:${pc(e.confirmed)}%"></i><i class="b2" style="width:${pc(e.active_holds)}%"></i><i class="b1" style="width:${pc(e.available)}%"></i></div>
+    <div class="muted">${e.confirmed} booked · ${e.active_holds} on hold</div>
+    <div class="row" style="margin-top:10px"><select class="seatsel" data-id="${e.id}" style="width:90px" ${max<1?'disabled':''}>${Array.from({length:Math.max(max,1)},(_,i)=>`<option ${keep[e.id]==i+1?'selected':''}>${i+1}</option>`).join('')}</select>
+    <button class="btn holdbtn" data-id="${e.id}" ${max<1?'disabled':''}>${max<1?'Sold out':'Hold '+cfg.seats}</button></div></div>`}).join('');
+  document.querySelectorAll('.holdbtn').forEach(b=>b.onclick=async()=>{
+    const n=+document.querySelector(`.seatsel[data-id="${b.dataset.id}"]`).value;b.disabled=true;
+    try{const r=await api(`/events/${b.dataset.id}/holds`,{body:{seats:n}});
+      localStorage.setItem('idem:'+r.hold.id,crypto.randomUUID());toast(`Held ${n} ${U(n)} for ${r.ttl_seconds}s - confirm in My bookings`);view='mine';render()}
+    catch(e){toast(e.message);eventsView()}});
+  const cf=$('#cf');if(cf)cf.onsubmit=async ev=>{ev.preventDefault();try{
+    await api('/events',{body:{name:$('#cn').value,capacity:+$('#cc').value,starts_at:$('#cd').value,venue:cfg.venue}});toast('Event created');eventsView()}catch(e){toast(e.message)}}}
+
+async function mineView(){
+  let d;try{d=await api('/my')}catch(e){return}
+  if(view!=='mine')return;
+  const holds=d.holds.filter(h=>h.status==='active'||h.status==='expired'||h.status==='cancelled');
+  const act=holds.filter(h=>h.status==='active');
+  $('#app').innerHTML=`<h3>Active holds</h3>`+(act.length?act.map(h=>`<div class="card row"><div class="grow"><b>${esc(h.event_name)}</b><div class="muted">${h.seats} ${U(h.seats)} · hold #${h.id}</div></div>
+    <div class="timer" data-exp="${h.expires_at}">--</div><button class="btn ok cbtn" data-id="${h.id}">Confirm</button><button class="btn sec xh" data-id="${h.id}">Release</button></div>`).join(''):'<p class="muted">No active holds.</p>')+
+    `<h3>Bookings</h3>`+(d.bookings.length?d.bookings.map(b=>`<div class="card row"><div class="grow"><b>${esc(b.event_name)}</b><div class="muted">${b.seats} ${U(b.seats)} · booking #${b.id}</div></div><span class="pill p-${b.status}">${b.status}</span>${b.status==='confirmed'?`<button class="btn bad xb" data-id="${b.id}">Cancel</button>`:''}</div>`).join(''):'<p class="muted">No bookings yet.</p>')+
+    `<h3>History</h3>`+(holds.filter(h=>h.status!=='active').slice(0,15).map(h=>`<div class="card row" style="padding:10px"><div class="grow">${esc(h.event_name)} · ${h.seats} ${U(h.seats)}</div><span class="pill p-${h.status}">${h.status}</span></div>`).join('')||'<p class="muted">Nothing yet.</p>');
+  document.querySelectorAll('.cbtn').forEach(b=>b.onclick=async()=>{b.disabled=true;
+    let key=localStorage.getItem('idem:'+b.dataset.id);if(!key){key=crypto.randomUUID();localStorage.setItem('idem:'+b.dataset.id,key)}
+    try{const r=await api(`/holds/${b.dataset.id}/confirm`,{body:{},key});toast(r.replayed?'Already confirmed (same booking returned)':'Booking confirmed!')}catch(e){toast(e.message)}mineView()});
+  document.querySelectorAll('.xh').forEach(b=>b.onclick=async()=>{try{await api(`/holds/${b.dataset.id}/cancel`,{body:{}})}catch(e){toast(e.message)}mineView()});
+  document.querySelectorAll('.xb').forEach(b=>b.onclick=async()=>{if(!confirm('Cancel this booking?'))return;try{await api(`/bookings/${b.dataset.id}/cancel`,{body:{}})}catch(e){toast(e.message)}mineView()});
+  tick()}
+function tick(){let expired=false;document.querySelectorAll('.timer').forEach(t=>{
+  const s=Math.ceil(t.dataset.exp-(Date.now()+skew)/1000);
+  if(s<=0){t.textContent='expired';expired=true}else t.textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')});
+  if(expired&&view==='mine')setTimeout(mineView,800)}
+setInterval(tick,1000);
+boot();
+</script>
+</body>
+</html>
